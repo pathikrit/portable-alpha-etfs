@@ -9,6 +9,12 @@ Read this before you change `index.html` or `etf.json`.
 - `make build` (`build.mjs`) writes `_site/index.html`: `index.html` with `etf.json` baked into its
   `<script id="etfs">` block. The page does not fetch its data, so it has no loading state.
   Opened directly, `index.html` shows an empty list; always look at the built page.
+- The build also writes the list of all US-listed ETFs (about 5,800, ticker and name) into `<script id="tickers">`.
+  The ticker field of the Stack Builder searches it. `tickers.mjs` downloads it from the Nasdaq Trader symbol directory
+  (`nasdaqlisted.txt` and `otherlisted.txt`, rows with `ETF` = `Y`). It is not in the repository: the build keeps a copy
+  in `_site/tickers.json` for a day, and each CI build downloads it. `node build.mjs --offline` downloads nothing.
+  If the download fails, the build prints a warning and goes on, and the field offers the funds of `etf.json` only.
+  Check the "Build the page" step of a CI run for "5831 tickers" or the warning.
 - There is no other build step. `index.html` loads Astryx, React, htm, Chart.js and Font Awesome from CDNs
   through an import map.
 - `tests/etf.test.mjs` checks the data rules and the page logic. Run `make test`.
@@ -63,6 +69,9 @@ Read this before you change `index.html` or `etf.json`.
   in place of the result; it does not render a wrong chart.
 - Text that the user typed must not be lost. A ticker that is typed but not picked from the menu
   becomes the holding when the field loses focus.
+- The menu of the ticker field has one order (`searchTickers`): the ticker itself, tickers that start with the text,
+  the text as an "other" ticker, then matches by name. In each part the funds of `etf.json` are first.
+  Enter picks the first row, so typed text that is a ticker must not be below a match by name.
 - Tables have vertical separators (`dividers="grid"`).
 
 **Colour**

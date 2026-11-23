@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { parseSymbolDirectory } from '../tickers.mjs';
 
 const root = new URL('..', import.meta.url);
 const etfs = JSON.parse(readFileSync(new URL('etf.json', root), 'utf8'));
@@ -216,12 +217,51 @@ test('the portfolio survives the URL', () => {
   assert.equal(PA.decodePortfolio(''), null);
 });
 
-test('the build writes etf.json into the page', () => {
-  execFileSync(process.execPath, [fileURLToPath(new URL('build.mjs', root))]);
+test('the build writes etf.json and a list of tickers into the page', () => {
+  // --offline: the test downloads nothing. The list is the saved copy, or empty.
+  execFileSync(process.execPath, [fileURLToPath(new URL('build.mjs', root)), '--offline']);
   const built = readFileSync(new URL('_site/index.html', root), 'utf8');
-  const baked = built.match(/<script id="etfs" type="application\/json">([\s\S]*?)<\/script>/)[1];
-  assert.equal(JSON.stringify(JSON.parse(baked)), JSON.stringify(etfs));
+  const baked = (id) => JSON.parse(built.match(new RegExp(`<script id="${id}" type="application/json">([\\s\\S]*?)</script>`))[1]);
+  assert.equal(JSON.stringify(baked('etfs')), JSON.stringify(etfs));
+  for (const pair of baked('tickers')) assert.ok(pair.length === 2 && pair.every((text) => typeof text === 'string' && text), pair);
   assert.ok(!/fetch\(/.test(built), 'the page does not fetch its data');
+});
+
+test('the symbol directory gives the ETFs of both files, with no test issue', () => {
+  const nasdaq = [
+    'Symbol|Security Name|Market Category|Test Issue|Financial Status|Round Lot Size|ETF|NextShares',
+    'AAPL|Apple Inc. - Common Stock|Q|N|N|100|N|N',
+    'IBIT|iShares Bitcoin Trust ETF|G|N|N|100|Y|N',
+    'ZXZZT|NASDAQ TEST STOCK|G|Y|N|100|Y|N',
+    'File Creation Time: 1123202610:01|||||||',
+  ].join('\r\n');
+  const other = [
+    'ACT Symbol|Security Name|Exchange|CQS Symbol|ETF|Round Lot Size|Test Issue|NASDAQ Symbol',
+    'A|Agilent Technologies, Inc. Common Stock|N|A|N|100|N|A',
+    'AVUV|Avantis U.S. Small Cap Value ETF |P|AVUV|Y|100|N|AVUV',
+    'File Creation Time: 1123202610:01||||||',
+  ].join('\n');
+  assert.deepEqual(parseSymbolDirectory(nasdaq), [['IBIT', 'iShares Bitcoin Trust ETF']]);
+  assert.deepEqual(parseSymbolDirectory(other), [['AVUV', 'Avantis U.S. Small Cap Value ETF']]);
+  assert.throws(() => parseSymbolDirectory('Ticker|Name\nIBIT|iShares Bitcoin Trust ETF'), /columns/);
+});
+
+test('the ticker field: funds of etf.json first, the best match first, and a ticker that is not in the list is permitted', () => {
+  const funds = [{ symbol: 'RSSB', name: 'Return Stacked Global Stocks & Bonds' }, { symbol: 'TBD-2', name: 'Stacked Gold' }];
+  const all = [['GLD', 'SPDR Gold Shares'], ['GLDM', 'SPDR Gold MiniShares Trust'], ['IAU', 'iShares Gold Trust'], ['RSSB', 'Return Stacked Global Stocks & Bonds ETF']];
+  const items = PA.tickerItems(funds, all);
+  const ids = (query, limit = 10) => PA.searchTickers(items, query, limit).map((item) => item.id).join(' ');
+  assert.equal(items.map((item) => item.id).join(' '), 'RSSB TBD-2 GLD GLDM IAU', 'a fund of etf.json is there once, with its own name');
+  assert.equal(items[0].name, funds[0].name);
+  assert.equal(ids(''), 'RSSB TBD-2 GLD GLDM IAU');
+  assert.equal(ids('', 2), 'RSSB TBD-2');
+  assert.equal(ids('gld'), 'GLD GLDM', 'the ticker itself, then a ticker that starts with the text');
+  assert.equal(ids('gold'), 'GOLD TBD-2 GLD GLDM IAU', 'the text as a ticker, then the matches by name');
+  assert.equal(ids('gl'), 'GLD GLDM GL RSSB', 'the text as a ticker is after the tickers that start with it');
+  assert.equal(ids('gl', 2), 'GLD GL', 'and it is in the menu at each limit');
+  assert.equal(ids('gold trust'), 'GLDM IAU', 'each word is somewhere in the ticker or the name; text with a space is not a ticker');
+  assert.equal(ids('mstr'), 'MSTR');
+  assert.equal(ids('s&p'), '');
 });
 
 test('AUM shows in whole millions', () => {

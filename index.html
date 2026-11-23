@@ -127,6 +127,7 @@
   <div id="root"></div>
   <!-- `make build` writes etf.json into this block. -->
   <script id="etfs" type="application/json">[]</script>
+  <script id="tickers" type="application/json">[]</script>
 
   <!-- Pure logic. No DOM access here: tests/ loads this block and runs it in Node. -->
   <script id="logic">
@@ -292,6 +293,34 @@
       // so that it can be used in a portfolio. The position does not change with the table filters.
       const withSymbols = (etfs) => etfs.map((etf, i) => ({ ...etf, symbol: etf.ticker || `TBD-${i + 1}` }));
 
+      // The menu of the ticker field. etfs: the funds of etf.json with their symbols. tickers: [[ticker, name], ...]
+      // of all US ETFs (the build writes it; it can be empty). The funds of etf.json are first, with their own names.
+      function tickerItems(etfs, tickers) {
+        const items = etfs.map((e) => ({ id: e.symbol, label: e.symbol, name: e.name }));
+        const listed = new Set(items.map((item) => item.id));
+        return [...items, ...tickers.filter(([ticker]) => !listed.has(ticker)).map(([ticker, name]) => ({ id: ticker, label: ticker, name }))];
+      }
+      // At most limit items, the best first: the ticker itself, then tickers that start with the text,
+      // then each word of the text somewhere in the ticker or the name. The order of items decides a tie.
+      // A ticker that is not in the list is permitted (it counts as 100% itself). Text that can be a ticker is an item
+      // too: after the tickers that start with it and before the matches by name, because the field is a ticker field
+      // and the first item is the one that Enter picks ("MSTR" is in the names of many ETFs).
+      const OTHER_TICKER = 'Other ticker (counted as 100% itself)';
+      function searchTickers(items, query, limit) {
+        const q = query.trim().toUpperCase();
+        if (!q) return items.slice(0, limit);
+        const words = q.split(/\s+/);
+        const rank = (item) => {
+          if (item.id === q) return 0;
+          if (item.id.startsWith(q)) return 1;
+          const text = `${item.id} ${item.name}`.toUpperCase();
+          return words.every((word) => text.includes(word)) ? 2 : 3;
+        };
+        const [same, starts, named] = [0, 1, 2].map((tier) => items.filter((item) => rank(item) === tier));
+        if (same.length || !/^[A-Z0-9.\-]+$/.test(q)) return [...same, ...starts, ...named].slice(0, limit);
+        return [...starts.slice(0, limit - 1), { id: q, label: q, name: OTHER_TICKER }, ...named].slice(0, limit);
+      }
+
       // Portfolio in the URL: #p=RSSX:40,RSBT:30,AVUV:20,IBIT:10:crypto (the third part is a picked asset class)
       // The default is that text. A page that is opened with no portfolio gets it in its URL.
       const DEFAULT_PORTFOLIO = 'RSSX:20,RSBT:20,WTLS:20,GMIX:20,AVUV:20:small';
@@ -308,7 +337,7 @@
 
       return {
         CATEGORIES, CATEGORY_HOVER, WHAT, COLOR_ORDER, TIE_ORDER, CLASS_NAME, compareParts, hoverText, colorOf, leverage, categoryOf, formatPct, formatAum, byAum, allocationText, matches,
-        exposures, withSymbols, DEFAULT_PORTFOLIO, encodePortfolio, decodePortfolio,
+        exposures, withSymbols, tickerItems, searchTickers, DEFAULT_PORTFOLIO, encodePortfolio, decodePortfolio,
       };
     })();
   </script>
@@ -503,21 +532,13 @@
     const withIds = (holdings) => holdings.map((h) => ({ ...h, id: nextId++ }));
     const decodeHoldings = (text) => { const list = PA.decodePortfolio(text); return list && withIds(list); };
 
-    function Portfolio({ etfs, holdings, setHoldings }) {
-      const items = useMemo(
-        () => etfs.map((e) => ({ id: e.symbol, label: e.symbol, name: e.name })),
-        [etfs],
-      );
-      const source = useMemo(() => ({
-        bootstrap: () => items,
-        search: (query) => {
-          const q = query.trim().toUpperCase();
-          if (!q) return items;
-          const hits = items.filter((i) => i.id.includes(q) || i.name.toUpperCase().includes(q));
-          // A ticker that is not in the list is permitted. It counts as 100% itself.
-          return hits.some((i) => i.id === q) ? hits : [...hits, { id: q, label: q, name: 'Other ticker (counted as 100% itself)' }];
-        },
-      }), [items]);
+    // The number of rows in the menu of the ticker field.
+    const MENU_ROWS = 10;
+    function Portfolio({ etfs, tickers, holdings, setHoldings }) {
+      const source = useMemo(() => {
+        const items = PA.tickerItems(etfs, tickers);
+        return { bootstrap: () => PA.searchTickers(items, '', MENU_ROWS), search: (query) => PA.searchTickers(items, query, MENU_ROWS) };
+      }, [etfs, tickers]);
       // Text that is typed but not picked from the menu still counts: it becomes the ticker when the field loses focus.
       const typed = useRef({});
       const commitTyped = (id) => {
@@ -547,7 +568,7 @@
                   ${holdings.map((h) => html`
                     <div className="holding" key=${h.id}>
                       <${Typeahead} label="Ticker" isLabelHidden size="sm" placeholder="Ticker"
-                        searchSource=${source} hasEntriesOnFocus
+                        searchSource=${source} hasEntriesOnFocus maxMenuItems=${MENU_ROWS} debounceMs=${0}
                         value=${h.ticker ? { id: h.ticker, label: h.ticker, name: '' } : null}
                         onChange=${(item) => { delete typed.current[h.id]; setTicker(h.id, item ? item.id : ''); }}
                         onChangeQuery=${(text) => { typed.current[h.id] = text; }}
@@ -710,7 +731,7 @@
         <//>`;
     }
 
-    function App({ etfs }) {
+    function App({ etfs, tickers }) {
       const [holdings, setHoldings] = useHashState('p', decodeHoldings(PA.DEFAULT_PORTFOLIO), decodeHoldings, PA.encodePortfolio);
 
       return html`
@@ -729,13 +750,14 @@
               <${ThemeButton} />
             <//>
           <//>
-          <${Portfolio} etfs=${etfs} holdings=${holdings} setHoldings=${setHoldings} />
+          <${Portfolio} etfs=${etfs} tickers=${tickers} holdings=${holdings} setHoldings=${setHoldings} />
           <${EtfTable} etfs=${etfs} />
         <//>`;
     }
 
     const etfs = PA.withSymbols(JSON.parse(document.getElementById('etfs').textContent));
-    createRoot(document.getElementById('root')).render(html`<${App} etfs=${etfs} />`);
+    const tickers = JSON.parse(document.getElementById('tickers').textContent);
+    createRoot(document.getElementById('root')).render(html`<${App} etfs=${etfs} tickers=${tickers} />`);
   </script>
 </body>
 </html>

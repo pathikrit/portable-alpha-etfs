@@ -1126,6 +1126,23 @@
     ]
   },
   {
+    "ticker": "WNTE",
+    "name": "Winton US Equities & Managed Futures",
+    "filing": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=S000113036&type=485",
+    "url": "https://www.sec.gov/Archives/edgar/data/1314414/000158064226008142/wintonmanaged-futures_485b.htm",
+    "upcoming": true,
+    "allocation": [
+      {
+        "pct": 100,
+        "what": "SPY"
+      },
+      {
+        "pct": 100,
+        "what": "MF"
+      }
+    ]
+  },
+  {
     "ticker": "WSLS",
     "name": "WisdomTree Efficient Long/Short U.S. Smallcap Equity",
     "filing": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=S000109280&type=485",
@@ -1320,23 +1337,6 @@
       {
         "pct": 100,
         "what": "Bonds"
-      }
-    ]
-  },
-  {
-    "ticker": null,
-    "name": "Winton US Equities & Managed Futures",
-    "filing": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=S000113036&type=485",
-    "url": "https://www.sec.gov/Archives/edgar/data/1314414/000158064226006408/0001580642-26-006408-index.htm",
-    "upcoming": true,
-    "allocation": [
-      {
-        "pct": 100,
-        "what": "SPY"
-      },
-      {
-        "pct": 100,
-        "what": "MF"
       }
     ]
   }
